@@ -1,6 +1,12 @@
 import os
 import socket
 
+from models import Base
+
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from sqlalchemy import text
@@ -10,6 +16,38 @@ from database import engine
 load_dotenv()
 
 app = FastAPI()
+
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as e:
+    print("Warning: could not create tables:", type(e).__name__)
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    problems = [
+        {"field": ".".join(str(p) for p in err["loc"]), "message": err["msg"]}
+        for err in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=400,
+        content={"success": False, "error": "Invalid input", "details": problems},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request: Request, exc: StarletteHTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"success": False, "error": exc.detail},
+    )
+
+
+@app.exception_handler(Exception)
+async def server_error_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"success": False, "error": "Internal server error"},
+    )
 
 SERVER_IP = os.getenv("SERVER_IP", "127.0.0.1")
 
@@ -52,3 +90,7 @@ def whoami(request: Request):
             "result": "LOCAL" if local else "REMOTE",
         },
     }
+
+@app.get("/api/v1/test-number/{n}")
+def test_number(n: int):
+    return {"success": True, "data": {"n": n}}
