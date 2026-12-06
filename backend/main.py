@@ -1,6 +1,8 @@
 import os
 import socket
 
+from routers import auth
+
 from models import Base
 
 from fastapi.exceptions import RequestValidationError
@@ -51,6 +53,7 @@ async def server_error_handler(request: Request, exc: Exception):
 
 SERVER_IP = os.getenv("SERVER_IP", "127.0.0.1")
 
+app.include_router(auth.router)
 
 def db_is_up() -> bool:
     try:
@@ -90,7 +93,3 @@ def whoami(request: Request):
             "result": "LOCAL" if local else "REMOTE",
         },
     }
-
-@app.get("/api/v1/test-number/{n}")
-def test_number(n: int):
-    return {"success": True, "data": {"n": n}}
