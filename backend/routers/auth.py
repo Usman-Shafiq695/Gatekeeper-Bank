@@ -5,11 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database import get_db
+from deps import get_current_user
 from models import User
-from schemas import LoginRequest, RegisterRequest
+from schemas import ChangePasswordRequest, LoginRequest, RegisterRequest
 from security import (
     JWT_EXPIRE_MINUTES,
     create_token,
+    decrypt_text,
     encrypt_text,
     hash_password,
     verify_password,
@@ -61,3 +63,38 @@ def login(data: LoginRequest, response: Response, db: Session = Depends(get_db))
         "success": True,
         "data": {"id": user.id, "email": user.email, "role": user.role},
     }
+
+
+@router.post("/logout")
+def logout(response: Response):
+    response.delete_cookie(
+        key="token", httponly=True, secure=COOKIE_SECURE, samesite="strict"
+    )
+    return {"success": True, "data": {"message": "Logged out"}}
+
+
+@router.get("/me")
+def me(user: User = Depends(get_current_user)):
+    phone = decrypt_text(user.phone_encrypted) if user.phone_encrypted else None
+    return {
+        "success": True,
+        "data": {
+            "id": user.id,
+            "email": user.email,
+            "role": user.role,
+            "phone": phone,
+        },
+    }
+
+
+@router.post("/change-password")
+def change_password(
+    data: ChangePasswordRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.old_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user.password_hash = hash_password(data.new_password)
+    db.commit()
+    return {"success": True, "data": {"message": "Password changed"}}
