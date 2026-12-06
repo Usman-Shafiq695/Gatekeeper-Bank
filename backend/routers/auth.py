@@ -1,12 +1,14 @@
 import os
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from database import get_db
 from deps import get_current_user
-from models import User
+from models import FailedLogin, User
+from netutil import FAILED_WINDOW_MINUTES, MAX_FAILED_LOGINS, get_client_ip
 from schemas import ChangePasswordRequest, LoginRequest, RegisterRequest
 from security import (
     JWT_EXPIRE_MINUTES,
@@ -20,6 +22,15 @@ from security import (
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+
+
+def recent_failures(db: Session, ip: str) -> int:
+    since = datetime.now(timezone.utc) - timedelta(minutes=FAILED_WINDOW_MINUTES)
+    return db.scalar(
+        select(func.count())
+        .select_from(FailedLogin)
+        .where(FailedLogin.client_ip == ip, FailedLogin.created_at >= since)
+    )
 
 
 @router.post("/register", status_code=201)
@@ -45,9 +56,22 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/login")
-def login(data: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(
+    data: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    ip = get_client_ip(request)
+    if recent_failures(db, ip) >= MAX_FAILED_LOGINS:
+        raise HTTPException(
+            status_code=429, detail="Too many failed login attempts. Try again later."
+        )
+
     user = db.scalar(select(User).where(User.email == data.email))
     if user is None or not verify_password(data.password, user.password_hash):
+        db.add(FailedLogin(client_ip=ip, email=data.email))
+        db.commit()
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = create_token(user.id, user.role)

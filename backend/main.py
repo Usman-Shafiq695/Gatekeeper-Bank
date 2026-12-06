@@ -3,6 +3,10 @@ import socket
 
 from routers import admin, auth
 
+from middleware import visit_logger
+
+from routers import accounts, admin, auth
+
 from routers import auth
 
 from models import Base
@@ -20,6 +24,8 @@ from database import engine
 load_dotenv()
 
 app = FastAPI()
+
+app.middleware("http")(visit_logger)
 
 try:
     Base.metadata.create_all(bind=engine)
@@ -58,6 +64,8 @@ SERVER_IP = os.getenv("SERVER_IP", "127.0.0.1")
 app.include_router(auth.router)
 
 app.include_router(admin.router)
+
+app.include_router(accounts.router)
 
 def db_is_up() -> bool:
     try:
