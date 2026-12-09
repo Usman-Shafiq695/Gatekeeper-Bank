@@ -1,6 +1,8 @@
 import os
 import socket
 
+from netutil import SERVER_IP, classify, get_client_ip
+
 from routers import admin, auth
 
 from middleware import visit_logger
@@ -105,3 +107,7 @@ def whoami(request: Request):
             "result": "LOCAL" if local else "REMOTE",
         },
     }
+
+@app.get("/api/v1/test-500")
+def test_500():
+    raise RuntimeError("deliberate test error")

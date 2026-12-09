@@ -9,7 +9,12 @@ from database import get_db
 from deps import get_current_user
 from models import FailedLogin, User
 from netutil import FAILED_WINDOW_MINUTES, MAX_FAILED_LOGINS, get_client_ip
-from schemas import ChangePasswordRequest, LoginRequest, RegisterRequest
+from schemas import (
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    UpdateProfileRequest,
+)
 from security import (
     JWT_EXPIRE_MINUTES,
     create_token,
@@ -122,3 +127,13 @@ def change_password(
     user.password_hash = hash_password(data.new_password)
     db.commit()
     return {"success": True, "data": {"message": "Password changed"}}
+
+@router.patch("/me")
+def update_me(
+    data: UpdateProfileRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user.phone_encrypted = encrypt_text(data.phone)
+    db.commit()
+    return {"success": True, "data": {"id": user.id, "phone": data.phone}}
